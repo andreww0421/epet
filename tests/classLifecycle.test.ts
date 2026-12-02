@@ -530,8 +530,11 @@ test('archived class records, exam data and authorized analytics remain readable
     assert.equal((await fixture.api('/api/v1/classes/class-a/students/student-a/analytics')).status, 200);
     assert.equal((await fixture.repository.listWorkspaceAuditEvents(fixture.workspaceId,
       { action: 'class.privacy.archive' })).length, 1);
+    const reopenStarted = Date.now();
     assert.equal((await fixture.api('/api/v1/classes/class-a/privacy/reopen',
       { expectedRevision: 2, confirmation: 'REOPEN CLASS' })).status, 200);
-    assert.deepEqual((await fixture.repository.get(fixture.workspaceId)).data?.classes[0], before.data?.classes[0]);
+    const reopened = (await fixture.repository.get(fixture.workspaceId)).data?.classes[0];
+    assert.ok(reopened?.lastPetDecayAt && reopened.lastPetDecayAt >= reopenStarted && reopened.lastPetDecayAt <= Date.now());
+    assert.deepEqual(reopened, { ...before.data?.classes[0], lastPetDecayAt: reopened.lastPetDecayAt });
   } finally { await fixture.dispose(); }
 });

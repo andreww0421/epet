@@ -1,4 +1,4 @@
-import { normalizeAppData } from '../../src/store/utils';
+import { normalizeAppData, restartPetDecayClocks } from '../../src/store/utils';
 import { assertWorkspaceData } from '../../shared/validation/workspaceValidation';
 import { MAX_AUTH_BODY_BYTES, getString, readJsonBody } from '../http/body';
 import { getRequestId } from '../http/request';
@@ -239,9 +239,10 @@ export const handleAdminRoutes = async (
       return json({ error: 'REVISION_NOT_FOUND' }, 404, headers);
     }
     assertWorkspaceData(snapshot.data);
+    const restoreTime = Date.now();
     const saved = await repository.put(
       workspaceId,
-      normalizeAppData(snapshot.data),
+      restartPetDecayClocks(normalizeAppData(snapshot.data, restoreTime), restoreTime),
       current.revision,
       {
         actorUserId: authorized.user.id,

@@ -78,7 +78,7 @@ test('class archive changes only availability metadata and never game or educati
   assert.equal(archived.lastOpened, original.lastOpened);
   assert.equal(archived.currentClassId, 'class-b');
   const reopened = updateClassArchive(archived, 'class-a', 'reopen', now + 1);
-  assert.deepEqual(reopened.classes[0], original.classes[0]);
+  assert.deepEqual(reopened.classes[0], { ...original.classes[0], lastPetDecayAt: now + 1 });
   assert.equal(Object.hasOwn(reopened.classes[0], 'archivedAt'), false);
   assert.equal(reopened.currentClassId, 'class-b', 'reopening does not unexpectedly switch the teacher’s selected class');
 });
@@ -396,11 +396,14 @@ test('admin archive and owner reopen use one atomic audited revision write and p
     assert.equal(fixture.repository.writes[0].baseRevision, 1);
     assert.equal(fixture.repository.writes[0].context?.actorUserId, fixture.authorized.user.id);
     assert.equal(fixture.repository.writes[0].context?.action, 'class.privacy.archive');
+    const reopenStartedAt = Date.now();
     const reopen = await dispatch(fixture.context('owner', { expectedRevision: 2, confirmation: 'REOPEN CLASS' }, 'class-a', 'reopen'));
     assert.equal(reopen.status, 200);
     const reopened = await reopen.json() as StoredWorkspace;
     assert.equal(reopened.revision, 3);
-    assert.deepEqual(reopened.data?.classes[0], before.data?.classes[0]);
+    const reopenedClock = reopened.data?.classes[0].lastPetDecayAt;
+    assert.ok(typeof reopenedClock === 'number' && reopenedClock >= reopenStartedAt && reopenedClock <= Date.now());
+    assert.deepEqual(reopened.data?.classes[0], { ...before.data?.classes[0], lastPetDecayAt: reopenedClock });
     const events = await fixture.repository.listWorkspaceAuditEvents(fixture.workspaceId);
     const sensitive = events.filter((event) => event.action.startsWith('class.privacy.'));
     assert.deepEqual(sensitive.map((event) => event.action).sort(), ['class.privacy.archive', 'class.privacy.reopen']);

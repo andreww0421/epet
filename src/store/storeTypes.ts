@@ -151,5 +151,5 @@ export type StoreState = {
   dismissBossVictory: () => void;
 
   // Lifecycle
-  triggerDecay: () => void;
+  triggerDecay: (advanceWorkspaceClock?: boolean) => void;
 };

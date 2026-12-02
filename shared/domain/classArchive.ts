@@ -48,7 +48,9 @@ export const updateClassArchive = (
   const classes = data.classes.map((item) => {
     if (item.id !== classId) return item;
     const { archivedAt: _previous, ...active } = item;
-    return action === 'archive' ? { ...active, archivedAt: now } : active;
+    return action === 'archive'
+      ? { ...active, archivedAt: now }
+      : { ...active, lastPetDecayAt: now };
   });
   const activeClasses = getActiveClasses(classes);
   return {

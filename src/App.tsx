@@ -6,6 +6,7 @@ import { useShallow } from 'zustand/react/shallow';
 import { resetStoreForSession, useStore } from './store/useStore';
 import { translations } from './i18n/translations';
 import { useBackendSync } from './hooks/useBackendSync';
+import { usePetDecayClock } from './hooks/usePetDecayClock';
 import { AuthProvider, useAuth } from './auth/AuthProvider';
 import { AuthScreen } from './components/AuthScreen';
 import {
@@ -159,6 +160,15 @@ function WorkspaceApp({ presentationMode, onStartPresentation, onEndPresentation
   const canExportFullData =
     hasFullExportRole && backendStatus === 'connected';
   const workspaceData = useStore((state) => state.data);
+  usePetDecayClock({
+    enabled: !presentationMode && !switchingWorkspace,
+    status: backendStatus,
+    access: verifiedAccess,
+    generation: verifiedAccessGeneration,
+    workspaceId: activeWorkspaceId,
+    userId: session?.user.id ?? null,
+    role: activeWorkspaceRole ?? null,
+  });
   // Read functional preferences only after the existing sync guard has loaded
   // the server-authorized class projection for this session and workspace.
   const setup = useTeacherSetup(switchingWorkspace ? null : verifiedAccess, workspaceData, canManage);

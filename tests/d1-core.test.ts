@@ -1167,14 +1167,16 @@ test('D1 normalized records preserve archived classes and reopen without changin
     });
     const reopenedCurrent = await repository.get('class-archive-tenant');
     assert.equal(reopenedCurrent.revision, 3);
+    const reopenedClass = { ...original.classes[0], lastPetDecayAt: archivedAt + 1 };
     assert.deepEqual(reopenedCurrent.data, {
       ...original, currentClassId: 'class-still-active',
+      classes: [reopenedClass, ...original.classes.slice(1)],
     });
     const reopenedProjection = await isolated.database.prepare(
       'SELECT record_json FROM classes WHERE workspace_id = ? AND class_id = ?',
     ).bind('class-archive-tenant', 'class-shared-id').first<{ record_json: string }>();
     assert.ok(reopenedProjection);
-    assert.deepEqual(JSON.parse(reopenedProjection.record_json), original.classes[0]);
+    assert.deepEqual(JSON.parse(reopenedProjection.record_json), reopenedClass);
     const archiveRevision = await repository.getWorkspaceRevision('class-archive-tenant', 2);
     assert.deepEqual(archiveRevision?.data, archived);
   } finally {

@@ -186,11 +186,15 @@ for (const adapter of ['node', 'd1'] as const) {
         data: { ...hidden.data, settings: { ...hidden.data!.settings, gameFeatures: SIMPLE } },
       }));
       assert.deepEqual(imported.data?.settings?.gameFeatures, SIMPLE);
-      assert.deepEqual(imported.data?.classes, original.data?.classes);
+      assert.deepEqual(imported.data?.classes, original.data?.classes.map(classroom => ({
+        ...classroom, lastPetDecayAt: imported.data!.lastOpened,
+      })));
       await assertProjectedPolicy(f, imported);
       const restored = await parseSaved(await f.request(f.owner, `/revisions/${hidden.revision}/restore`, 'POST'));
       assert.deepEqual(restored.data?.settings?.gameFeatures, HIDDEN);
-      assert.deepEqual(restored.data?.classes, original.data?.classes);
+      assert.deepEqual(restored.data?.classes, original.data?.classes.map(classroom => ({
+        ...classroom, lastPetDecayAt: restored.data!.lastOpened,
+      })));
       assert.deepEqual(stableSettings(restored.data!), stableSettings(original.data!));
       await assertProjectedPolicy(f, restored);
     } finally { await f.dispose!(); }
@@ -257,7 +261,9 @@ for (const adapter of ['node', 'd1'] as const) {
       await parseSaved(await put(f, imported, SIMPLE));
       const restored = await parseSaved(await f.request(f.owner, `/revisions/${imported.revision}/restore`, 'POST'));
       assert.equal(Object.hasOwn(restored.data!.settings!, 'gameFeatures'), false);
-      assert.deepEqual(restored.data!.classes, original.data!.classes);
+      assert.deepEqual(restored.data!.classes, original.data!.classes.map(classroom => ({
+        ...classroom, lastPetDecayAt: restored.data!.lastOpened,
+      })));
       await assertProjectedPolicy(f, restored);
     } finally { await f.dispose!(); }
   });

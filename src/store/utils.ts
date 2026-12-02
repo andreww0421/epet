@@ -441,6 +441,28 @@ export const createInitialData = (now = Date.now()): AppData => ({
   },
 });
 
+/** A restored backup starts a fresh active clock without replaying its age. */
+export const restartPetDecayClocks = (data: AppData, now: number): AppData => ({
+  ...data,
+  lastOpened: now,
+  classes: data.classes.map((classroom) => isArchivedClass(classroom)
+    ? classroom : { ...classroom, lastPetDecayAt: now }),
+});
+
+/** Older clients omit this optional metadata during ordinary state writes. */
+export const preservePetDecayClocks = (current: AppData, incoming: AppData): AppData => {
+  const previous = new Map(current.classes.map(classroom => [classroom.id, classroom.lastPetDecayAt]));
+  let changed = false;
+  const classes = incoming.classes.map(classroom => {
+    const cursor = previous.get(classroom.id);
+    if (classroom.lastPetDecayAt !== undefined || typeof cursor !== 'number' ||
+        !Number.isFinite(cursor) || cursor < 0) return classroom;
+    changed = true;
+    return { ...classroom, lastPetDecayAt: cursor };
+  });
+  return changed ? { ...incoming, classes } : incoming;
+};
+
 export const normalizeStudent = (student: any, fallbackIndex: number, now = Date.now()): Student => {
   assertWorkspaceResourceBounds(student);
   const warningPoints = checkedWarningPoints(student?.warningPoints);
@@ -760,6 +782,9 @@ export const normalizeAppData = (raw: any, now = Date.now()): AppData => {
 
   const classes = rawClasses.map((classItem: any, index: number) => {
     const archivedAt = normalizeArchivedAt(classItem?.archivedAt);
+    const lastPetDecayAt = typeof classItem?.lastPetDecayAt === 'number' &&
+      Number.isFinite(classItem.lastPetDecayAt) && classItem.lastPetDecayAt >= 0
+      ? classItem.lastPetDecayAt : undefined;
     // Freeze timed normalization for retained archives. Using today's clock
     // would expire recovery/penalties or change pet life state on every load.
     const classNow = archivedAt ?? now;
@@ -868,6 +893,7 @@ export const normalizeAppData = (raw: any, now = Date.now()): AppData => {
       id: classId,
       name: typeof classItem?.name === 'string' && classItem.name.trim() ? classItem.name.trim() : DEFAULT_CLASS_NAME,
       archivedAt,
+      ...(lastPetDecayAt === undefined ? {} : { lastPetDecayAt }),
       students: sanitizedStudents,
       dailyTaskCalendar: normalizeClassDailyTaskCalendar(
         classItem?.dailyTaskCalendar,

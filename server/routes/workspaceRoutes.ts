@@ -1,4 +1,4 @@
-import { createInitialData, normalizeAppData } from '../../src/store/utils';
+import { createInitialData, normalizeAppData, preservePetDecayClocks, restartPetDecayClocks } from '../../src/store/utils';
 import { getActiveClasses } from '../../shared/domain/classArchive';
 import { workspaceAccessHeader, type WorkspaceAccess } from '../../shared/contracts/workspace';
 import { WorkspaceConflictError } from '../contracts';
@@ -94,7 +94,7 @@ export const handleWorkspaceRoutes = async (
       return json({ error: 'INVALID_APP_DATA' }, 400, headers);
     }
     const now = Date.now();
-    const data = { ...normalizeAppData(body.data, now), lastOpened: now };
+    const data = restartPetDecayClocks(normalizeAppData(body.data, now), now);
     if (new Set(data.classes.map((classroom) => classroom.id)).size !== data.classes.length ||
       data.classes.some((classroom) => new Set(classroom.students.map((student) => student.id)).size !== classroom.students.length)) {
       return json({ error: 'INVALID_APP_DATA' }, 400, headers);
@@ -164,7 +164,8 @@ export const handleWorkspaceRoutes = async (
         return json({ error: 'REVISION_CONFLICT', current }, 409, headers);
       }
       const normalizationTime = Date.now();
-      const normalized = normalizeAppData(body.data, normalizationTime);
+      const normalizedInput = normalizeAppData(body.data, normalizationTime);
+      const normalized = current.data ? preservePetDecayClocks(current.data, normalizedInput) : normalizedInput;
       const nextData = current.data
         ? protectClassLifecycleWrite(current.data, normalized, {
             comparison: normalizeAppData(current.data, normalizationTime),

@@ -111,6 +111,8 @@ export type ClassData = {
   name: string;
   /** Optional, backward-compatible archive marker; not a deletion/expiry date. */
   archivedAt?: number;
+  /** Consumed pet-decay boundary; legacy classes fall back to AppData.lastOpened. */
+  lastPetDecayAt?: number;
   students: Student[];
   dailyTaskCalendar?: ClassDailyTaskCalendar;
   activeBoss?: WorldBoss;

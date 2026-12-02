@@ -1,6 +1,7 @@
 import type { AppData, ClassData } from '../src/store/types';
 import type { StoredWorkspace } from './contracts';
 import { getActiveClasses, isArchivedClass } from '../shared/domain/classArchive';
+import { preservePetDecayClocks } from '../src/store/utils';
 
 export class WorkspaceScopeViolationError extends Error {
   constructor(readonly code: string) {
@@ -35,16 +36,24 @@ export const protectClassLifecycleWrite = (
     .map((item) => [item.id, item]));
   const submitted = new Map((archiveSnapshots.submitted ?? incoming).classes
     .map((item) => [item.id, item]));
+  const sameArchive = (raw: ClassData | undefined, expected: ClassData | undefined) => {
+    if (!raw || !expected) return false;
+    if (JSON.stringify(raw) === JSON.stringify(expected)) return true;
+    // Omission by an older client cannot remove trusted clock metadata. All
+    // other archive bytes must still match; explicit clock edits are rejected.
+    if (raw.lastPetDecayAt !== undefined) return false;
+    const { lastPetDecayAt: _clock, ...withoutClock } = expected;
+    return JSON.stringify(raw) === JSON.stringify(withoutClock);
+  };
   for (const classroom of current.classes) {
     const replacement = incomingById.get(classroom.id);
     if (!replacement) {
       throw new WorkspaceScopeViolationError('CLASS_DELETE_REQUIRES_LIFECYCLE');
     }
     const raw = submitted.get(classroom.id);
-    const rawJson = JSON.stringify(raw);
     if (raw?.archivedAt !== classroom.archivedAt || replacement.archivedAt !== classroom.archivedAt ||
-      (isArchivedClass(classroom) && rawJson !== JSON.stringify(classroom) &&
-        rawJson !== JSON.stringify(comparison.get(classroom.id)))) {
+      (isArchivedClass(classroom) && !sameArchive(raw, classroom) &&
+        !sameArchive(raw, comparison.get(classroom.id)))) {
       throw new WorkspaceScopeViolationError('CLASS_ARCHIVE_CHANGED');
     }
   }
@@ -122,16 +131,17 @@ export const mergeTeacherWorkspaceData = (
     throw new WorkspaceScopeViolationError('WORKSPACE_SETTINGS_CHANGED');
   }
 
-  const incomingById = new Map(
-    incoming.classes.map((classData) => [classData.id, classData]),
-  );
+  const incomingWithClocks = preservePetDecayClocks(current, incoming);
+  const incomingById = new Map(incomingWithClocks.classes.map((classData) => [classData.id, classData]));
   for (const classroom of currentAssignedClasses) {
     const replacement = incomingById.get(classroom.id);
     if (classroom.students.some((student) => !replacement?.students.some((item) => item.id === student.id))) {
       throw new WorkspaceScopeViolationError('STUDENT_PRIVACY_ADMIN_REQUIRED');
     }
   }
-  protectClassLifecycleWrite({ ...current, classes: currentAssignedClasses }, incoming, archiveSnapshots);
+  protectClassLifecycleWrite({ ...current, classes: currentAssignedClasses }, incomingWithClocks, {
+    ...archiveSnapshots, submitted: archiveSnapshots.submitted ?? incoming,
+  });
   return {
     ...current,
     classes: current.classes.map((classData) => {

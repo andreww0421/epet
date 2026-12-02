@@ -115,22 +115,39 @@ export const getSettingsImpactPreview = (
   };
 };
 
-export const applyDecay = (appData: AppData, now = Date.now()): AppData => {
+export const applyDecay = (
+  appData: AppData,
+  now = Date.now(),
+  options?: { advanceWorkspaceClock?: boolean },
+): AppData => {
   const lastOpened = toFiniteNumber(appData.lastOpened, now);
   const elapsedMs = Math.max(0, now - lastOpened);
   const intervalMs = appData.settings?.decayType === 'daily' ? 1000 * 60 * 60 * 24 : 1000 * 60 * 60;
   const periodsPassed = Math.floor(elapsedMs / intervalMs);
   const allowDeath = appData.settings?.petCareMode === 'death';
+  const advanceWorkspaceClock = options?.advanceWorkspaceClock !== false;
+  const nextLastOpened = advanceWorkspaceClock && periodsPassed > 0
+    ? now - (elapsedMs % intervalMs)
+    : appData.lastOpened;
+  let changed = advanceWorkspaceClock && periodsPassed > 0;
 
-  if (periodsPassed <= 0) {
-    if (allowDeath) return appData;
+  const classes = appData.classes.map((classData) => {
+    // Archived records are read-only snapshots, including their decay clock.
+    if (isArchivedClass(classData)) return classData;
 
-    let changed = false;
-    const classes = appData.classes.map((classData) => isArchivedClass(classData) ? classData : ({
-      ...classData,
-      students: classData.students.map((student) => {
+    // Teachers may save only their assigned classes while the server retains
+    // the workspace clock. A class cursor prevents replaying those intervals.
+    const lastPetDecayAt = typeof classData.lastPetDecayAt === 'number' && Number.isFinite(classData.lastPetDecayAt)
+      ? classData.lastPetDecayAt
+      : lastOpened;
+    const classElapsedMs = Math.max(0, now - lastPetDecayAt);
+    if (Math.floor(classElapsedMs / intervalMs) <= 0) {
+      if (allowDeath) return classData;
+
+      let studentsChanged = false;
+      const students = classData.students.map((student) => {
         if (!student.pet.isDead) return student;
-        changed = true;
+        studentsChanged = true;
         return {
           ...student,
           pet: {
@@ -138,30 +155,29 @@ export const applyDecay = (appData: AppData, now = Date.now()): AppData => {
             isDead: false,
           },
         };
-      }),
-    }));
-    return changed ? { ...appData, classes } : appData;
-  }
+      });
+      if (!studentsChanged) return classData;
+      changed = true;
+      return { ...classData, students };
+    }
 
-  const eligiblePeriods = countDecayPeriods(
-    lastOpened,
-    now,
-    intervalMs,
-    appData.settings?.pauseDecayOnWeekends !== false,
-  );
-  const decay = eligiblePeriods * (appData.settings?.decayAmount ?? 2);
-  const nextLastOpened = now - (elapsedMs % intervalMs);
+    const eligiblePeriods = countDecayPeriods(
+      lastPetDecayAt,
+      now,
+      intervalMs,
+      appData.settings?.pauseDecayOnWeekends !== false,
+    );
+    const decay = eligiblePeriods * (appData.settings?.decayAmount ?? 2);
+    changed = true;
 
-  return {
-    ...appData,
-    lastOpened: nextLastOpened,
-    // Archived records are read-only snapshots. Active classes continue using
-    // the exact existing decay rules; do not create edits in archived classes.
-    classes: appData.classes.map((classData) => isArchivedClass(classData) ? classData : ({
+    return {
       ...classData,
+      lastPetDecayAt: now - (classElapsedMs % intervalMs),
       students: classData.students.map((student) =>
         applyDecayToStudent(student, decay, now, { allowDeath }),
       ),
-    })),
-  };
+    };
+  });
+
+  return changed ? { ...appData, lastOpened: nextLastOpened, classes } : appData;
 };

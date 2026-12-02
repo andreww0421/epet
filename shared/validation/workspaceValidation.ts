@@ -192,7 +192,8 @@ const exam = fields({
   results: list(fields({ studentId: id, scores: dictionary(nullable(number()), 100), mentorComment: text(), updatedAt: timestamp }), WORKSPACE_INPUT_LIMITS.maxStudentsPerClass),
 });
 const classroomFields = {
-  id, name, archivedAt: timestamp, students: list(student, WORKSPACE_INPUT_LIMITS.maxStudentsPerClass),
+  id, name, archivedAt: timestamp, lastPetDecayAt: timestamp,
+  students: list(student, WORKSPACE_INPUT_LIMITS.maxStudentsPerClass),
   dailyTaskCalendar: fields(calendarFields), activeBoss: boss, classGoals: list(goal), classGoal: goal,
   learningEvidenceRecords: list(evidence), examRecords: list(exam, 200),
 };

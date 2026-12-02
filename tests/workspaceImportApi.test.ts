@@ -284,10 +284,14 @@ test('explicit full replacement purges omitted classes and students from retaine
         id: 'imported-student', name: 'Synthetic imported learner', points: 99,
         pet: { type: 'cat', fullness: 91, happiness: 72, level: 2 },
       }] }] }, now);
+    const importStartedAt = Date.now();
     const response = await fixture.api(importBody(replacement));
     assert.equal(response.status, 200);
     const saved = await response.json() as StoredWorkspace;
-    assert.deepEqual(saved.data?.classes, JSON.parse(JSON.stringify(replacement.classes)));
+    assert.ok(saved.data && saved.data.lastOpened >= importStartedAt && saved.data.lastOpened <= Date.now());
+    assert.deepEqual(saved.data.classes, JSON.parse(JSON.stringify(replacement.classes.map(classroom => ({
+      ...classroom, lastPetDecayAt: saved.data!.lastOpened,
+    })))));
     assert.equal(saved.data?.settings?.language, 'en');
     assert.equal(saved.data?.currentClassId, 'replacement');
     for (const revision of await fixture.repository.listWorkspaceRevisions(fixture.workspaceId)) {

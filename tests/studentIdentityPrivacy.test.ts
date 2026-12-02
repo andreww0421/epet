@@ -183,19 +183,32 @@ const readBobProjection = async (f: Fixture) => {
   }
   return result;
 };
+// Import/restore intentionally restart active pet clocks, but must preserve every
+// student record and every other class field. Track only these verified revisions;
+// ordinary privacy writes and all older snapshots still require the original Bob.
+const recordClockRestart = (snapshot: StoredWorkspace, startedAt: number, clocks: Map<number, number>) => {
+  assert.ok(snapshot.data);
+  const at = snapshot.data.lastOpened;
+  assert.ok(Number.isSafeInteger(at) && at >= startedAt && at <= Date.now());
+  assert.equal(classroom(snapshot.data, CLASS_B).lastPetDecayAt, at);
+  clocks.set(snapshot.revision, at);
+};
+
 const assertPersistedPrivacy = async (f: Fixture, bob: ClassData, other: StoredWorkspace,
-  projectionBefore: Awaited<ReturnType<typeof readBobProjection>>) => {
+  projectionBefore: Awaited<ReturnType<typeof readBobProjection>>, clocks = new Map<number, number>()) => {
+  const expectedBob = (revision: number) => clocks.has(revision)
+    ? { ...bob, lastPetDecayAt: clocks.get(revision)! } : bob;
   const reloaded = await f.reload().get(f.workspaceId);
   assert.ok(reloaded.data);
   assertAliceErased(reloaded.data);
-  assert.deepEqual(classroom(reloaded.data, CLASS_B), bob);
+  assert.deepEqual(classroom(reloaded.data, CLASS_B), expectedBob(reloaded.revision));
   assert.deepEqual(await f.reload().get(f.otherWorkspaceId), other, 'another workspace must remain byte-equivalent');
   for (const revision of await f.repository.listWorkspaceRevisions(f.workspaceId)) {
     const retained = await f.repository.getWorkspaceRevision(f.workspaceId, revision.revision);
     assert.ok(retained);
     assertAliceErased(retained.data);
     // JSON snapshots omit undefined optional fields; compare their persisted representation.
-    assert.deepEqual(JSON.parse(JSON.stringify(classroom(retained.data, CLASS_B))), bob,
+    assert.deepEqual(JSON.parse(JSON.stringify(classroom(retained.data, CLASS_B))), expectedBob(revision.revision),
       `Bob changed in retained revision ${revision.revision}`);
   }
   assert.deepEqual(await readBobProjection(f), projectionBefore, 'normalized Bob records must remain unchanged');
@@ -233,6 +246,7 @@ for (const adapter of ['node', 'd1'] as const) {
       try {
         const before = await f.repository.get(f.workspaceId);
         const bob = structuredClone(classroom(before.data, CLASS_B));
+        const clocks = new Map<number, number>();
         const other = await f.repository.get(f.otherWorkspaceId);
         const projection = await readBobProjection(f);
         const bobExport = await exportBob(f);
@@ -264,12 +278,14 @@ for (const adapter of ['node', 'd1'] as const) {
           'ambiguous legacy targets cannot be attributed to Alice by student ID alone');
         await assertPersistedPrivacy(f, bob, other, projection);
         const oldest = Math.min(...(await f.repository.listWorkspaceRevisions(f.workspaceId)).map((row) => row.revision));
+        const restoreStarted = Date.now();
         const restored = await decode(await f.request(`/revisions/${oldest}/restore`, 'POST', {}));
+        recordClockRestart(restored, restoreStarted, clocks);
         assert.equal(restored.restoredFromRevision, oldest);
         assertAliceErased(restored.data);
-        assert.deepEqual(classroom(restored.data, CLASS_B), bob);
+        assert.deepEqual(classroom(restored.data, CLASS_B), { ...bob, lastPetDecayAt: clocks.get(restored.revision) });
         assert.deepEqual(await exportBob(f), bobExport);
-        await assertPersistedPrivacy(f, bob, other, projection);
+        await assertPersistedPrivacy(f, bob, other, projection, clocks);
         await decode(await f.request(studentPath(CLASS_A, 'export')), 404);
       } finally { await f.dispose(); }
     });
@@ -280,6 +296,7 @@ for (const adapter of ['node', 'd1'] as const) {
     try {
       const before = await f.repository.get(f.workspaceId);
       const bob = structuredClone(classroom(before.data, CLASS_B));
+      const clocks = new Map<number, number>();
       const other = await f.repository.get(f.otherWorkspaceId);
       const projection = await readBobProjection(f);
       const result = await decode(await f.request('/state', 'PUT', {
@@ -287,9 +304,11 @@ for (const adapter of ['node', 'd1'] as const) {
       }));
       assertAliceErased(result.data);
       await assertPersistedPrivacy(f, bob, other, projection);
+      const restoreStarted = Date.now();
       const restore = await decode(await f.request(`/revisions/${before.revision}/restore`, 'POST', {}));
+      recordClockRestart(restore, restoreStarted, clocks);
       assertAliceErased(restore.data);
-      await assertPersistedPrivacy(f, bob, other, projection);
+      await assertPersistedPrivacy(f, bob, other, projection, clocks);
     } finally { await f.dispose(); }
   });
 
@@ -298,24 +317,31 @@ for (const adapter of ['node', 'd1'] as const) {
     try {
       const before = await f.repository.get(f.workspaceId);
       const bob = structuredClone(classroom(before.data, CLASS_B));
+      const clocks = new Map<number, number>();
       const other = await f.repository.get(f.otherWorkspaceId);
       const projection = await readBobProjection(f);
+      const importStarted = Date.now();
       const imported = await decode(await f.request('/workspace/import', 'POST', {
         data: before.data, expectedRevision: before.revision,
         confirmation: 'IMPORT WORKSPACE', acknowledgeReplacement: true,
       }));
+      recordClockRestart(imported, importStarted, clocks);
       assert.equal(classroom(imported.data, CLASS_A).students[0].name, 'Alice');
       assert.equal(classroom(imported.data, CLASS_B).students[0].name, 'Bob');
       assert.equal(classroom(imported.data, CLASS_A).students[0].id, STUDENT_ID);
       assert.equal(classroom(imported.data, CLASS_B).students[0].id, STUDENT_ID);
-      await decode(await f.request('/workspace/import', 'POST', {
+      const replacementStarted = Date.now();
+      const replacement = await decode(await f.request('/workspace/import', 'POST', {
         data: removeAlice(imported.data), expectedRevision: imported.revision,
         confirmation: 'IMPORT WORKSPACE', acknowledgeReplacement: true,
       }));
-      await assertPersistedPrivacy(f, bob, other, projection);
+      recordClockRestart(replacement, replacementStarted, clocks);
+      await assertPersistedPrivacy(f, bob, other, projection, clocks);
+      const restoreStarted = Date.now();
       const restored = await decode(await f.request(`/revisions/${before.revision}/restore`, 'POST', {}));
+      recordClockRestart(restored, restoreStarted, clocks);
       assertAliceErased(restored.data);
-      await assertPersistedPrivacy(f, bob, other, projection);
+      await assertPersistedPrivacy(f, bob, other, projection, clocks);
     } finally { await f.dispose(); }
   });
 
@@ -324,6 +350,7 @@ for (const adapter of ['node', 'd1'] as const) {
     try {
       const before = await f.repository.get(f.workspaceId);
       const bob = structuredClone(classroom(before.data, CLASS_B));
+      const clocks = new Map<number, number>();
       const other = await f.repository.get(f.otherWorkspaceId);
       const projection = await readBobProjection(f);
       let revision = before.revision;
@@ -339,9 +366,11 @@ for (const adapter of ['node', 'd1'] as const) {
       }));
       assert.ok(deleted.data.classes.every((item: ClassData) => item.id !== CLASS_A));
       await assertPersistedPrivacy(f, bob, other, projection);
+      const restoreStarted = Date.now();
       const restored = await decode(await f.request(`/revisions/${before.revision}/restore`, 'POST', {}));
+      recordClockRestart(restored, restoreStarted, clocks);
       assert.ok(restored.data.classes.every((item: ClassData) => item.id !== CLASS_A));
-      await assertPersistedPrivacy(f, bob, other, projection);
+      await assertPersistedPrivacy(f, bob, other, projection, clocks);
       assert.equal((await exportBob(f)).student.name, 'Bob');
     } finally { await f.dispose(); }
   });

@@ -9,7 +9,7 @@ import {
   DEFAULT_BATTLE_MODE, petNames
 } from './constants';
 import {
-  normalizeAppData, applyDecay, getRandomPetType, 
+  normalizeAppData, applyDecay, restartPetDecayClocks, getRandomPetType,
   sanitizeTeamAssignments, getTeamMembers, createTeamId, normalizeWorldBoss,
   normalizePointReasonOptions, normalizeClassDailyTaskCalendar,
 } from './utils';
@@ -362,9 +362,11 @@ export const useStore = create<StoreState>()(
         const workflowBefore = get().data;
         const workflow = beginProductWorkflow('class_create');
         set((state) => {
+          const now = Date.now();
           const newClass = {
-            id: Date.now().toString(),
+            id: now.toString(),
             name,
+            lastPetDecayAt: now,
             students: [],
             dailyTaskCalendar: normalizeClassDailyTaskCalendar(undefined, state.data.settings),
             learningEvidenceRecords: [],
@@ -405,9 +407,9 @@ export const useStore = create<StoreState>()(
         }
         const normalizedData = normalizeAppData(importedData, now);
         // A backup is a point-in-time snapshot. Replaying decay from its old
-        // lastOpened value would corrupt the pet state during restoration.
+        // decay clock would corrupt the pet state during restoration.
         const restoredData = applyDecay(
-          { ...normalizedData, lastOpened: now },
+          restartPetDecayClocks(normalizedData, now),
           now,
         );
         return { data: restoredData, undoAction: null, safetyUndoAction: null };
@@ -2225,9 +2227,9 @@ export const useStore = create<StoreState>()(
         );
       },
 
-      triggerDecay: () => set((state) => {
-        const nextData = applyDecay(state.data, Date.now());
-        return { data: nextData };
+      triggerDecay: (advanceWorkspaceClock = true) => set((state) => {
+        const nextData = applyDecay(state.data, Date.now(), { advanceWorkspaceClock });
+        return nextData === state.data ? state : { data: nextData };
       })
     }),
     {
